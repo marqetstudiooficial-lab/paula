@@ -120,6 +120,9 @@ def main():
     ap.add_argument("--y2", type=int, default=880)
     ap.add_argument("--hold", type=float, default=0.5, help="segundos por objeto")
     ap.add_argument("--loops", type=int, default=2)
+    ap.add_argument("--holds", type=float, nargs="+",
+                    help="duración de cada plano en segundos (en el orden de --shots); "
+                         "si se da, sustituye a --hold y --loops")
     ap.add_argument("--logo-from", help="lona enderezada para sacar el logotipo")
     ap.add_argument("--end", type=float, default=2.5)
     ap.add_argument("--music")
@@ -143,10 +146,14 @@ def main():
                      quality=93)
     end = logo_card(a.logo_from) if a.logo_from else None
 
-    hold = round(a.hold * FPS)
-    seq = [fr for _ in range(a.loops) for fr in frames]
+    if a.holds:
+        if len(a.holds) != len(frames):
+            sys.exit("--holds necesita una duración por cada --shots")
+        seq = list(zip(frames, [round(h * FPS) for h in a.holds]))
+    else:
+        seq = [(fr, round(a.hold * FPS)) for _ in range(a.loops) for fr in frames]
     end_n = round(a.end * FPS) if end is not None else 0
-    total = len(seq) * hold + end_n
+    total = sum(n for _, n in seq) + end_n
     enc = ["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24",
            "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-"]
     if a.music:
@@ -157,14 +164,14 @@ def main():
             "-pix_fmt", "yuv420p", "-movflags", "+faststart", a.out]
     proc = subprocess.Popen(enc, stdin=subprocess.PIPE)
     rng = np.random.default_rng(2)
-    for fr in seq:
+    for fr, hold in seq:
         base = np.asarray(fr).astype(np.int16)
         for _ in range(hold):
             n = rng.normal(0, 2.0, base.shape[:2]).astype(np.int16)[..., None]
             proc.stdin.write(np.clip(base + n, 0, 255).astype(np.uint8).tobytes())
     if end is not None:
         e = np.asarray(end).astype(np.float32)
-        last = np.asarray(seq[-1]).astype(np.float32)
+        last = np.asarray(seq[-1][0]).astype(np.float32)
         for i in range(end_n):
             k = min(1.0, i / 8)          # fundido de 8 fotogramas
             proc.stdin.write((last * (1 - k) + e * k).astype(np.uint8).tobytes())
