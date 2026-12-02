@@ -84,8 +84,32 @@ def logo_card(lona_path):
     lw, lh = lona.size
     a = np.asarray(lona).astype(np.float32)
     ink = np.clip((105 - a) / 45, 0, 1)                      # oscuro = tinta (sin el fondo)
-    sym = ink[int(lh * 0.11):int(lh * 0.76), int(lw * 0.045):int(lw * 0.345)]
-    word = ink[int(lh * 0.24):int(lh * 0.53), int(lw * 0.43):int(lw * 0.91)]
+
+    def bbox(region, pad=18):
+        """Caja de la tinta dentro de una zona de la lona, con margen (sin recortar trazos).
+        Ignora manchas pequeñas sueltas (ollaos, bridas) que no forman parte del logo."""
+        import cv2
+        x0, y0, x1, y1 = region
+        sub = (ink[y0:y1, x0:x1] > 0.35).astype(np.uint8)
+        n, lab, st, _ = cv2.connectedComponentsWithStats(sub, connectivity=8)
+        big = st[1:, cv2.CC_STAT_AREA].max()
+        keep = [i for i in range(1, n) if st[i, cv2.CC_STAT_AREA] >= big * 0.02]
+        xs0 = min(st[i, cv2.CC_STAT_LEFT] for i in keep)
+        ys0 = min(st[i, cv2.CC_STAT_TOP] for i in keep)
+        xs1 = max(st[i, cv2.CC_STAT_LEFT] + st[i, cv2.CC_STAT_WIDTH] for i in keep)
+        ys1 = max(st[i, cv2.CC_STAT_TOP] + st[i, cv2.CC_STAT_HEIGHT] for i in keep)
+        mask = np.isin(lab, keep)
+        clean = np.zeros_like(ink)
+        clean[y0:y1, x0:x1] = ink[y0:y1, x0:x1] * cv2.dilate(mask.astype(np.uint8),
+                                                              np.ones((5, 5), np.uint8))
+        box = (max(x0 + xs0 - pad, 0), max(y0 + ys0 - pad, 0),
+               min(x0 + xs1 + pad, lw), min(y0 + ys1 + pad, lh))
+        return box, clean
+    # símbolo: mitad izquierda; «l'aixeta»: derecha, por encima de «PROYECTOS & REFORMAS»
+    (sx0, sy0, sx1, sy1), sym_ink = bbox((0, int(lh * 0.03), int(lw * 0.40), int(lh * 0.85)))
+    (wx0, wy0, wx1, wy1), word_ink = bbox((int(lw * 0.40), int(lh * 0.10), lw - 10, int(lh * 0.56)))
+    sym = sym_ink[sy0:sy1, sx0:sx1]
+    word = word_ink[wy0:wy1, wx0:wx1]
 
     def to_img(m, width):
         img = Image.fromarray((m * 255).astype(np.uint8))
@@ -120,6 +144,10 @@ def main():
     ap.add_argument("--y2", type=int, default=880)
     ap.add_argument("--hold", type=float, default=0.5, help="segundos por objeto")
     ap.add_argument("--loops", type=int, default=2)
+    ap.add_argument("--cuts", type=float, nargs="+",
+                    help="segundo en que entra cada plano a partir del segundo (uno por plano "
+                         "después del primero) y, al final, el segundo en que entra el logo; "
+                         "el vídeo dura lo que la música")
     ap.add_argument("--holds", type=float, nargs="+",
                     help="duración de cada plano en segundos (en el orden de --shots); "
                          "si se da, sustituye a --hold y --loops")
@@ -146,7 +174,17 @@ def main():
                      quality=93)
     end = logo_card(a.logo_from) if a.logo_from else None
 
-    if a.holds:
+    if a.cuts:
+        if len(a.cuts) != len(frames):
+            sys.exit("--cuts necesita un tiempo por cada plano después del primero, más el del logo")
+        bounds = [0] + [round(t * FPS) for t in a.cuts]
+        seq = [(fr, b - a_) for fr, a_, b in zip(frames, bounds, bounds[1:])]
+        if a.music:
+            dur = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration",
+                                        "-of", "csv=p=0", a.music], capture_output=True,
+                                       text=True).stdout) - a.music_start
+            a.end = dur - a.cuts[-1]
+    elif a.holds:
         if len(a.holds) != len(frames):
             sys.exit("--holds necesita una duración por cada --shots")
         seq = list(zip(frames, [round(h * FPS) for h in a.holds]))
@@ -159,7 +197,7 @@ def main():
     if a.music:
         enc += ["-ss", str(a.music_start), "-i", a.music, "-map", "0:v", "-map", "1:a",
                 "-c:a", "aac", "-b:a", "192k",
-                "-af", f"afade=t=out:st={total / FPS - 0.8:.2f}:d=0.8"]
+                "-af", f"afade=t=out:st={total / FPS - 0.3:.2f}:d=0.3"]
     enc += ["-t", f"{total / FPS:.3f}", "-c:v", "libx264", "-preset", "slow", "-crf", "18",
             "-pix_fmt", "yuv420p", "-movflags", "+faststart", a.out]
     proc = subprocess.Popen(enc, stdin=subprocess.PIPE)
