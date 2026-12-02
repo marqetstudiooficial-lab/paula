@@ -121,14 +121,25 @@ def logo_card(lona_path):
     y += sym_i.height + 70
     card.paste(Image.new("RGB", word_i.size, INK), ((W - word_i.width) // 2, y), word_i)
     y += word_i.height + 40
+    # «PROYECTOS & REFORMAS» en Montserrat (la tipografía de marca), espaciada y del mismo
+    # ancho que «l'aixeta», como en la lona
     d = ImageDraw.Draw(card)
-    f = font(30, 400)
     t = "PROYECTOS & REFORMAS"
-    ws = [d.textlength(c, font=f) for c in t]
-    x = (W - sum(ws) - 7 * (len(t) - 1)) / 2
+    target = word_i.width * (word.shape[1] - 36) / word.shape[1]   # ancho de la tinta, sin margen
+    size = 40
+    while True:
+        f = ImageFont.truetype(os.path.join(FONTS, "Montserrat[wght].ttf"), size)
+        f.set_variation_by_axes([400])
+        track = size * 0.22
+        ws = [d.textlength(c, font=f) for c in t]
+        total = sum(ws) + track * (len(t) - 1)
+        if total <= target or size <= 12:
+            break
+        size -= 1
+    x = (W - total) / 2
     for c, w in zip(t, ws):
         d.text((x, y), c, font=f, fill=INK)
-        x += w + 7
+        x += w + track
     return card
 
 
