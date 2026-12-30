@@ -91,7 +91,10 @@ def lineas(img, f):
 def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--foto", required=True)
+    ap.add_argument("--foto", help="foto sin preparar (se recorta y se corrige la luz)")
+    ap.add_argument("--fondo", help="fondo 1080x1920 ya preparado con encajar_ladrillo.py")
+    ap.add_argument("--marco", type=int, nargs=2, metavar=("ARRIBA", "ABAJO"),
+                    help="altura de las líneas horizontales en la primera parte")
     ap.add_argument("--video", required=True, help="reel ya corregido (con CASA)")
     ap.add_argument("--out", required=True)
     ap.add_argument("--brick", type=int, nargs=4, default=[282, 762, 1190, 1195],
@@ -103,7 +106,10 @@ def main():
     ap.add_argument("--muestra", help="guarda solo un fotograma de prueba (segundo:ruta)")
     a = ap.parse_args()
 
-    base = fondo(a.foto, a.brick, a.escala)
+    if a.marco:
+        LINEAS[0] = ("h", 0, a.marco[0], 0, 36)
+        LINEAS[2] = ("h", H, a.marco[1], 75, 115)
+    base = Image.open(a.fondo).convert("RGB") if a.fondo else fondo(a.foto, a.brick, a.escala)
     capas = [C.capa_texto(a.palabra, n) for n in range(len(a.palabra) + 1)]
     letra_f = [round(t * FPS) for t in a.tiempos]
 
